@@ -52,25 +52,18 @@ let
   pname = "baidunetdisk";
   version = "8.7.0";
 
-  # Use a local file by default.  To build from a URL instead (e.g. GitHub
-  # Releases), pass debUrl and debHash:
+  # Download from the official Baidu CDN by default.
+  # To use a local file or a custom mirror, override debUrl:
   #
-  #   nix build . --override-input debUrl "https://..." --override-input debHash "sha256-..."
+  #   nix build . --override-input debUrl "file:///path/to/baidunetdisk_8.7.0_amd64.deb"
   #
-  # The URL below is the official Baidu download link for this version.
   officialUrl = "http://wppkg.baidupcs.com/issue/netdisk/Linuxguanjia/${version}/baidunetdisk_${version}_amd64.deb";
-  officialHash = "sha256-7MEJGi4LmH8shlSKBB16u2ELxNViSeA0uYf2Iel7W5Y="; # placeholder — replace after computing
+  officialHash = "sha256-7HHCrRFRYJ/Q2LhtlRhMC0V9bbWqGIYeCxX8I8z+Afc=";
 
-  src =
-    if debUrl != null && debHash != null then
-      fetchurl {
-        url = debUrl;
-        sha256 = debHash;
-      }
-    else
-      # Local file — place the deb in the same directory as this file.
-      # For GitHub: upload the deb to Releases and set debUrl + debHash.
-      ./baidunetdisk_8.7.0_amd64.deb;
+  src = fetchurl {
+    url = if debUrl != null then debUrl else officialUrl;
+    sha256 = if debHash != null then debHash else officialHash;
+  };
 
   # All libraries the electron runtime needs at runtime.
   runtimeLibs = [
