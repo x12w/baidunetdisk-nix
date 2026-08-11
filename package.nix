@@ -171,6 +171,7 @@ stdenv.mkDerivation {
     makeWrapper $out/lib/baidunetdisk/baidunetdisk $out/bin/baidunetdisk \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}" \
       --add-flags "--no-sandbox" \
+      --add-flags "--ozone-platform=x11" \
       --add-flags "--in-process-gpu" \
       --add-flags "$out/lib/baidunetdisk/resources/app.asar"
 
