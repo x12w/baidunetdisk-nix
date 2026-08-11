@@ -12,6 +12,7 @@
   libglvnd,
   libdrm,
   mesa,
+  vulkan-loader,
   alsa-lib,
   atk,
   at-spi2-core,
@@ -100,6 +101,7 @@ let
     libpulseaudio
     libxkbcommon
     mesa
+    vulkan-loader
     nspr
     nss
     pango
@@ -161,16 +163,32 @@ stdenv.mkDerivation {
     find resources/app.asar.unpacked -path "*/macos-notification-state/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/windows-quiet-hours/*" -delete 2>/dev/null || true
 
-    # Only delete the setuid sandbox and crash handler.
-    # Keep ALL bundled .so and resource files — the electron runtime
-    # needs them (Vulkan/SwiftShader for GPU fallback, ffmpeg for media).
-    rm -f chrome-sandbox chrome_crashpad_handler
+    # Delete the bundled GPU libraries — they conflict with modern
+    # NVIDIA/Mesa drivers.  Replace them with symlinks to the system
+    # libraries so the electron binary (which dlopen()s from its own
+    # directory via hardcoded paths) still finds them.
+    rm -f \
+      chrome-sandbox \
+      chrome_crashpad_handler \
+      libEGL.so \
+      libGLESv2.so \
+      libvulkan.so.1 \
+      libvk_swiftshader.so
+    rm -f vk_swiftshader_icd.json
+
+    # Symlink system GPU libs into the electron's directory
+    ln -sf ${libglvnd}/lib/libEGL.so.1 libEGL.so
+    ln -sf ${libglvnd}/lib/libGLESv2.so.2 libGLESv2.so
+    ln -sf ${vulkan-loader}/lib/libvulkan.so.1 libvulkan.so.1
 
     popd
 
     makeWrapper $out/lib/baidunetdisk/baidunetdisk $out/bin/baidunetdisk \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}" \
       --add-flags "--no-sandbox" \
+      --add-flags "--disable-gpu" \
+      --add-flags "--use-gl=angle" \
+      --add-flags "--use-angle=swiftshader" \
       --add-flags "$out/lib/baidunetdisk/resources/app.asar"
 
     cat > $out/share/applications/baidunetdisk.desktop << 'DESKTOP_EOF'
