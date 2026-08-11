@@ -154,27 +154,24 @@ stdenv.mkDerivation {
 
     pushd $out/lib/baidunetdisk
 
-    # Delete platform-specific .node addons (Windows/macOS).
+    # Delete platform-specific .node addons (Windows/macOS) before
+    # autoPatchelfHook scans — they reference libpython3.6m etc.
     find resources/app.asar.unpacked -path "*/build/node_gyp_bins/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/windows-notification-state/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/macos-notification-state/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/windows-quiet-hours/*" -delete 2>/dev/null || true
 
-    # Remove bundled libs we source from nixpkgs.
-    rm -f \
-      chrome-sandbox \
-      chrome_crashpad_handler \
-      libvk_swiftshader.so \
-      libvulkan.so \
-      libvulkan.so.1
-
-    rm -f vk_swiftshader_icd.json
+    # Only delete the setuid sandbox and crash handler.
+    # Keep ALL bundled .so and resource files — the electron runtime
+    # needs them (Vulkan/SwiftShader for GPU fallback, ffmpeg for media).
+    rm -f chrome-sandbox chrome_crashpad_handler
 
     popd
 
     makeWrapper $out/lib/baidunetdisk/baidunetdisk $out/bin/baidunetdisk \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}" \
       --add-flags "--no-sandbox" \
+      --add-flags "--in-process-gpu" \
       --add-flags "$out/lib/baidunetdisk/resources/app.asar"
 
     cat > $out/share/applications/baidunetdisk.desktop << 'DESKTOP_EOF'
