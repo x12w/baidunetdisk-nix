@@ -41,7 +41,21 @@
   nss,
   pango,
   systemd,
-  xorg,
+  # X11 libs — use post-deprecation flat names
+  libx11,
+  libxscrnsaver,
+  libxcomposite,
+  libxcursor,
+  libxdamage,
+  libxext,
+  libxfixes,
+  libxi,
+  libxrandr,
+  libxrender,
+  libxt,
+  libxtst,
+  libxcb,
+  libxshmfence,
   xz,
   # Optional: override the deb URL for CI/GitHub Releases
   debUrl ? null,
@@ -52,11 +66,6 @@ let
   pname = "baidunetdisk";
   version = "8.7.0";
 
-  # Download from the official Baidu CDN by default.
-  # To use a local file or a custom mirror, override debUrl:
-  #
-  #   nix build . --override-input debUrl "file:///path/to/baidunetdisk_8.7.0_amd64.deb"
-  #
   officialUrl = "http://wppkg.baidupcs.com/issue/netdisk/Linuxguanjia/${version}/baidunetdisk_${version}_amd64.deb";
   officialHash = "sha256-7HHCrRFRYJ/Q2LhtlRhMC0V9bbWqGIYeCxX8I8z+Afc=";
 
@@ -65,7 +74,6 @@ let
     sha256 = if debHash != null then debHash else officialHash;
   };
 
-  # All libraries the electron runtime needs at runtime.
   runtimeLibs = [
     stdenv.cc.cc.lib
     alsa-lib
@@ -96,21 +104,23 @@ let
     nss
     pango
     systemd
-    xorg.libX11
-    xorg.libXScrnSaver
-    xorg.libXcomposite
-    xorg.libXcursor
-    xorg.libXdamage
-    xorg.libXext
-    xorg.libXfixes
-    xorg.libXi
-    xorg.libXrandr
-    xorg.libXrender
-    xorg.libXt
-    xorg.libXtst
-    xorg.libxcb
-    xorg.libxshmfence
+    # X11
+    libx11
+    libxscrnsaver
+    libxcomposite
+    libxcursor
+    libxdamage
+    libxext
+    libxfixes
+    libxi
+    libxrandr
+    libxrender
+    libxt
+    libxtst
+    libxcb
+    libxshmfence
     xz
+    # gtkmm2
     gtkmm2
     glibmm
     cairomm
@@ -131,7 +141,6 @@ stdenv.mkDerivation {
 
   buildInputs = runtimeLibs;
 
-  # Don't strip — Chrome shared objects break when stripped
   dontStrip = true;
 
   unpackPhase = ''
@@ -145,16 +154,13 @@ stdenv.mkDerivation {
 
     pushd $out/lib/baidunetdisk
 
-    # --- Clean up platform-specific node_modules ---
-    # These contain prebuilt .node addons for Windows/macOS that reference
-    # libraries we can't satisfy (e.g. libpython3.6m).  Delete them before
-    # autoPatchelfHook scans so it doesn't fail.
+    # Delete platform-specific .node addons (Windows/macOS).
     find resources/app.asar.unpacked -path "*/build/node_gyp_bins/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/windows-notification-state/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/macos-notification-state/*" -delete 2>/dev/null || true
     find resources/app.asar.unpacked -path "*/windows-quiet-hours/*" -delete 2>/dev/null || true
 
-    # --- Remove bundled libraries we source from nixpkgs ---
+    # Remove bundled libs we source from nixpkgs.
     rm -f \
       chrome-sandbox \
       chrome_crashpad_handler \
@@ -162,18 +168,15 @@ stdenv.mkDerivation {
       libvulkan.so \
       libvulkan.so.1
 
-    # Remove SwiftShader ICD (we use mesa instead)
     rm -f vk_swiftshader_icd.json
 
     popd
 
-    # Create wrapper script.
     makeWrapper $out/lib/baidunetdisk/baidunetdisk $out/bin/baidunetdisk \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}" \
       --add-flags "--no-sandbox" \
       --add-flags "$out/lib/baidunetdisk/resources/app.asar"
 
-    # --- Desktop file ---
     cat > $out/share/applications/baidunetdisk.desktop << 'DESKTOP_EOF'
 [Desktop Entry]
 Name=Baidu Netdisk
@@ -191,7 +194,6 @@ MimeType=x-scheme-handler/baiduyunguanjia;
 Categories=Network;
 DESKTOP_EOF
 
-    # --- Icon ---
     install -Dm644 $out/lib/baidunetdisk/baidunetdisk.svg \
       $out/share/icons/hicolor/scalable/apps/baidunetdisk.svg
   '';
