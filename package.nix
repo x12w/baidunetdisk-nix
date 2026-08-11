@@ -1,19 +1,24 @@
+################################################################################
+# Mostly based on baidunetdisk-electron package from NUR (xddxdd):
+# https://github.com/xddxdd/nur-packages
+#
+# The NUR package uses system electron_11 which has been removed from
+# nixpkgs.  This version keeps the bundled electron binary from the
+# official .deb instead.
+################################################################################
 {
   stdenv,
   lib,
   fetchurl,
   dpkg,
-  autoPatchelfHook,
   makeWrapper,
-  # Electron/chrome runtime dependencies
+  copyDesktopItems,
+  makeDesktopItem,
   libappindicator,
   libdbusmenu,
   libgbm,
   libglvnd,
-  libdrm,
-  mesa,
-  vulkan-loader,
-  alsa-lib,
+  # Runtime deps needed by the bundled electron binary
   atk,
   at-spi2-core,
   at-spi2-atk,
@@ -26,15 +31,16 @@
   freetype,
   gdk-pixbuf,
   glib,
-  gtk3,
-  # GTK2/gtkmm2 stack — libbrowserengine.so links against these
   gtk2,
+  gtk3,
   gtkmm2,
   glibmm,
   cairomm,
   pangomm,
   atkmm,
   libsigcxx,
+  libdrm,
+  mesa,
   libnotify,
   libpulseaudio,
   libxkbcommon,
@@ -42,7 +48,6 @@
   nss,
   pango,
   systemd,
-  # X11 libs — use post-deprecation flat names
   libx11,
   libxscrnsaver,
   libxcomposite,
@@ -57,31 +62,32 @@
   libxtst,
   libxcb,
   libxshmfence,
+  alsa-lib,
   xz,
-  # Optional: override the deb URL for CI/GitHub Releases
-  debUrl ? null,
-  debHash ? null,
 }:
 
 let
   pname = "baidunetdisk";
   version = "8.7.0";
 
-  officialUrl = "http://wppkg.baidupcs.com/issue/netdisk/Linuxguanjia/${version}/baidunetdisk_${version}_amd64.deb";
-  officialHash = "sha256-7HHCrRFRYJ/Q2LhtlRhMC0V9bbWqGIYeCxX8I8z+Afc=";
-
   src = fetchurl {
-    url = if debUrl != null then debUrl else officialUrl;
-    sha256 = if debHash != null then debHash else officialHash;
+    url = "http://wppkg.baidupcs.com/issue/netdisk/Linuxguanjia/${version}/baidunetdisk_${version}_amd64.deb";
+    sha256 = "sha256-7HHCrRFRYJ/Q2LhtlRhMC0V9bbWqGIYeCxX8I8z+Afc=";
   };
 
-  runtimeLibs = [
+  libraries = [
     stdenv.cc.cc.lib
+    libappindicator
+    libdbusmenu
+    libgbm
+    libglvnd
     alsa-lib
     atk
-    at-spi2-core
     at-spi2-atk
+    at-spi2-core
+    atkmm
     cairo
+    cairomm
     cups
     dbus
     dbus-glib
@@ -90,127 +96,112 @@ let
     freetype
     gdk-pixbuf
     glib
+    glibmm
     gtk2
     gtk3
-    libappindicator
-    libdbusmenu
+    gtkmm2
     libdrm
-    libgbm
-    libglvnd
     libnotify
     libpulseaudio
-    libxkbcommon
-    mesa
-    vulkan-loader
-    nspr
-    nss
-    pango
-    systemd
-    # X11
+    libsigcxx
     libx11
-    libxscrnsaver
+    libxcb
     libxcomposite
     libxcursor
     libxdamage
     libxext
     libxfixes
     libxi
+    libxkbcommon
     libxrandr
     libxrender
+    libxscrnsaver
+    libxshmfence
     libxt
     libxtst
-    libxcb
-    libxshmfence
-    xz
-    # gtkmm2
-    gtkmm2
-    glibmm
-    cairomm
+    mesa
+    nspr
+    nss
+    pango
     pangomm
-    atkmm
-    libsigcxx
+    systemd
+    xz
   ];
 
+  dist = stdenv.mkDerivation {
+    inherit pname version src;
+
+    dontFixup = true;
+
+    nativeBuildInputs = [ dpkg ];
+
+    unpackPhase = ''
+      dpkg -x $src .
+    '';
+
+    installPhase = ''
+      mkdir -p $out
+      cp -r opt/baidunetdisk/* $out/
+
+      pushd $out
+      # Remove only the setuid sandbox and crash handler.
+      # Unlike the NUR package (which uses system electron_11 and can
+      # strip everything), we keep ALL bundled .so and .pak/.dat files
+      # because the bundled electron binary needs them.
+      rm -f \
+        baidunetdiskhost \
+        chrome-sandbox \
+        chrome_crashpad_handler
+      rm -rf LICENSE.* locales
+
+      # Delete platform-specific .node addons (Windows/macOS).
+      find resources/app.asar.unpacked -path "*/build/node_gyp_bins/*" -delete 2>/dev/null || true
+      find resources/app.asar.unpacked -path "*/windows-*/*" -delete 2>/dev/null || true
+      find resources/app.asar.unpacked -path "*/macos-*/*" -delete 2>/dev/null || true
+
+      popd
+    '';
+  };
 in
 stdenv.mkDerivation {
-  inherit pname version src;
+  inherit pname version;
+  dontUnpack = true;
 
   nativeBuildInputs = [
-    dpkg
-    autoPatchelfHook
     makeWrapper
+    copyDesktopItems
   ];
 
-  buildInputs = runtimeLibs;
-
-  dontStrip = true;
-
-  unpackPhase = ''
-    dpkg -x $src .
-  '';
-
-  installPhase = ''
-    mkdir -p $out/lib/baidunetdisk $out/bin $out/share/applications
-
-    cp -r opt/baidunetdisk/* $out/lib/baidunetdisk/
-
-    pushd $out/lib/baidunetdisk
-
-    # Delete platform-specific .node addons (Windows/macOS) before
-    # autoPatchelfHook scans — they reference libpython3.6m etc.
-    find resources/app.asar.unpacked -path "*/build/node_gyp_bins/*" -delete 2>/dev/null || true
-    find resources/app.asar.unpacked -path "*/windows-notification-state/*" -delete 2>/dev/null || true
-    find resources/app.asar.unpacked -path "*/macos-notification-state/*" -delete 2>/dev/null || true
-    find resources/app.asar.unpacked -path "*/windows-quiet-hours/*" -delete 2>/dev/null || true
-
-    # Delete the bundled GPU libraries — they conflict with modern
-    # NVIDIA/Mesa drivers.  Replace them with symlinks to the system
-    # libraries so the electron binary (which dlopen()s from its own
-    # directory via hardcoded paths) still finds them.
-    rm -f \
-      chrome-sandbox \
-      chrome_crashpad_handler \
-      libEGL.so \
-      libGLESv2.so \
-      libvulkan.so.1 \
-      libvk_swiftshader.so
-    rm -f vk_swiftshader_icd.json
-
-    # Symlink system GPU libs into the electron's directory
-    ln -sf ${libglvnd}/lib/libEGL.so.1 libEGL.so
-    ln -sf ${libglvnd}/lib/libGLESv2.so.2 libGLESv2.so
-    ln -sf ${vulkan-loader}/lib/libvulkan.so.1 libvulkan.so.1
-
-    popd
-
-    makeWrapper $out/lib/baidunetdisk/baidunetdisk $out/bin/baidunetdisk \
-      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath runtimeLibs}" \
+  postInstall = ''
+    mkdir -p $out/bin
+    makeWrapper ${dist}/baidunetdisk $out/bin/baidunetdisk \
+      --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath libraries}:${dist}" \
       --add-flags "--no-sandbox" \
-      --add-flags "--disable-gpu" \
-      --add-flags "--use-gl=angle" \
-      --add-flags "--use-angle=swiftshader" \
-      --add-flags "$out/lib/baidunetdisk/resources/app.asar"
+      --add-flags "${dist}/resources/app.asar"
 
-    cat > $out/share/applications/baidunetdisk.desktop << 'DESKTOP_EOF'
-[Desktop Entry]
-Name=Baidu Netdisk
-Name[zh_CN]=百度网盘
-Name[zh_TW]=百度網盤
-Comment=Baidu Netdisk
-Comment[zh_CN]=百度网盘
-Comment[zh_TW]=百度網盤
-Exec=baidunetdisk %U
-Terminal=false
-Type=Application
-Icon=baidunetdisk
-StartupWMClass=baidunetdisk
-MimeType=x-scheme-handler/baiduyunguanjia;
-Categories=Network;
-DESKTOP_EOF
-
-    install -Dm644 $out/lib/baidunetdisk/baidunetdisk.svg \
+    install -Dm644 ${dist}/baidunetdisk.svg \
       $out/share/icons/hicolor/scalable/apps/baidunetdisk.svg
   '';
+
+  desktopItems = [
+    (makeDesktopItem {
+      name = "baidunetdisk";
+      desktopName = "Baidu Netdisk";
+      exec = "baidunetdisk %U";
+      terminal = false;
+      icon = "baidunetdisk";
+      startupWMClass = "baidunetdisk";
+      comment = "Baidu Netdisk";
+      mimeTypes = [ "x-scheme-handler/baiduyunguanjia" ];
+      categories = [ "Network" ];
+      extraConfig = {
+        "Name[zh_CN]" = "百度网盘";
+        "Name[zh_TW]" = "百度網盤";
+        "Comment[zh_CN]" = "百度网盘";
+        "Comment[zh_TW]" = "百度網盤";
+      };
+    })
+  ];
 
   meta = with lib; {
     description = "Baidu Netdisk (百度网盘)";
